@@ -22,6 +22,73 @@ const account=async(email,verified=true)=>{
   return send(auth+'signInWithPassword?key=demo',p);
 };
 const open=async(user,status)=> (await send(api+'myTeams',{data:{}},user.idToken,status)).result;
+async function checkMeetings({team,owner,member,command,token}) {
+  const guest = await command(member,'mcp.create',{permission:'full',workspaceControl:true});
+  async function tool(key,name,args={},denied=false) {
+    const {result} = await send(api+'assistantMcp?team='+team,
+      {jsonrpc:'2.0',id:1,method:'tools/call',params:{name,arguments:args}},key);
+    if (denied) return assert.equal(result.isError,true,name);
+    assert.ok(!result.isError,name+' '+result.content[0].text.slice(0,160));
+    return JSON.parse(result.content[0].text);
+  }
+  const room=await tool(token,'create_meeting',{
+    title:'Team sync',invited:[member.localId],start:Date.now()+86400000,duration:45,
+  });
+  async function checkDuration(record,duration) {
+    const get=await tool(guest.token,'get_meeting',{id:room.id});
+    const listed=(await tool(token,'list_meetings')).items.find(m=>m.id===room.id);
+    for (const m of [record,get,listed]) {
+      assert.equal(m.duration,duration);
+      assert.equal(m.end,duration===null?null:m.start+duration*60000);
+      assert.equal(m.rev,record.rev);
+      assert.deepEqual(m.invited,room.invited);
+    }
+  }
+  await checkDuration(room,45);
+  const edit=async (rev,change)=>tool(token,'update_meeting',{id:room.id,rev,...change});
+  await checkDuration(await edit(0,{notes:'Carry duration'}),45);
+  await checkDuration(await edit(1,{duration:null}),null);
+  await checkDuration(await edit(2,{start:room.start+60000}),null);
+  await tool(token,'cancel_meeting',{id:room.id,rev:0},true);
+  assert.ok((await tool(token,'cancel_meeting',{id:room.id,rev:3})).cancelled);
+
+  const channel='audio';
+  const channelURL=rt+team+'/channelAccess/'+channel+'.json?ns='+app+'-default-rtdb';
+  const setMembers=async users=>{
+    const r=await fetch(channelURL,{method:'PUT',headers:{Authorization:'Bearer owner'},
+      body:JSON.stringify({kind:'text',name:'Audio',users})});
+    assert.ok(r.ok);
+  };
+  await setMembers({[owner.localId]:true,[member.localId]:true});
+  const live=await tool(token,'start_meeting',{title:'Open call',channel,inviteChannel:false,auto:true,duration:null});
+  const join={id:live.id,session:'guestSession'};
+  assert.deepEqual(live.invited,[owner.localId]);
+  assert.equal((await command(member,'meeting.join',join)).status,'admitted');
+  const seat=db+team+'/meetings/'+live.id+'/peers/'+member.localId;
+  async function age(seconds,status='admitted') {
+    const r=await fetch(seat+'?updateMask.fieldPaths=seen&updateMask.fieldPaths=status',{
+      method:'PATCH',headers:{Authorization:'Bearer owner','Content-Type':'application/json'},
+      body:JSON.stringify({fields:{seen:{integerValue:String(Date.now()-seconds*1000)},status:{stringValue:status}}}),
+    });
+    assert.ok(r.ok);
+  }
+  const pulse=(parameters,denied)=>tool(guest.token,'workspace_action',{action:'meeting.pulse',parameters},denied);
+  await age(110);
+  await command(member,'meeting.ice',join,403);
+  await pulse({...join,session:'replaced'},true);
+  assert.equal(await pulse({...join,muted:true}),'admitted');
+  assert.equal((await send(seat,null,member.idToken)).fields.muted.booleanValue,true);
+  await age(310);
+  await command(member,'meeting.pulse',join,403);
+  await age(110,'removed');
+  await pulse(join,true);
+  await age(110);
+  assert.equal(await command(member,'meeting.pulse',join),'admitted');
+  await setMembers({[owner.localId]:true});
+  await pulse(join,true);
+  console.log('PASS meeting durations, guest access, revisions, cancellation and session recovery via API and MCP');
+}
+
 (async()=>{
  const stamp=randomUUID();
  const email=name=>name+'-'+stamp+'@example.com';
@@ -59,6 +126,7 @@ const open=async(user,status)=> (await send(api+'myTeams',{data:{}},user.idToken
  assert.ok((await rpc('tools/list')).tools.some(t=>t.name==='list_boards'));
  assert.match(JSON.stringify(await rpc('tools/call',{name:'list_boards',arguments:{}})),/Launch/);
  assert.deepEqual(await send(api+'assistantMcp/manifest'),JSON.parse(readFileSync('public/mcp-manifest.json')));
+ await checkMeetings({team,owner:a,member:b,command,token});
  await command(a,'member.remove',{member:b.localId,rev:1});
  await send(ticketURL,null,b.idToken,403);
  assert.equal((await presence(b)).status,401);
