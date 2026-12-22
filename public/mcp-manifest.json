@@ -1,6 +1,6 @@
 {
   "name": "DigitalWave",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "transport": "streamable-http",
   "endpoint": "https://us-central1-digitalwave-ae3de.cloudfunctions.net/assistantMcp",
   "authentication": "Bearer personal access token",

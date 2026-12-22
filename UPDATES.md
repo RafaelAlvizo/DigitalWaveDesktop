@@ -16,9 +16,15 @@
 
 ## Roll out and verify
 
-- Deploy the changed workspace, assistant MCP and event functions from the private DigitalWave backend workspace. Keep the deployed trigger, identity and configuration for each function. The public desktop distribution contains the generated manifest and the installer workflow.
+- Deploy the changed workspace, assistant MCP and event functions from the private DigitalWave backend workspace. Keep the deployed trigger, identity and configuration for each function. The public desktop distribution contains the generated manifest and the installer build script.
 - Compare the live MCP endpoint’s `/manifest` with the bundled JSON. Verify `initialize`, `tools/list` and an affected tool using a test account with the intended scopes. Publish the desktop release after its hosted dependencies are ready.
 - If an assistant still shows an older schema, reconnect it to refresh its tool list. An existing valid token can be reused.
+
+## Publish a Windows update
+
+- Prepare a GitHub release in RafaelAlvizo/DigitalWaveDesktop for the tested commit with a higher tag such as `v1.0.1`. Use `RELEASE_NOTES.md` for the description and attach `release/DigitalWave-Setup-x64.exe` with its original name.
+- Verify the uploaded SHA-256 digest and installer version before publishing the draft as the latest stable release. Pushing the client source alone does not trigger an update.
+- Confirm [the permanent download link](https://github.com/RafaelAlvizo/DigitalWaveDesktop/releases/latest/download/DigitalWave-Setup-x64.exe) redirects to that tag and an older client recognizes it. Keep the filename identical for future updates.
 
 ## Cursor automation setup
 

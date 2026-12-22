@@ -89,7 +89,25 @@ function SignIn({ connect }) {
     [email, setEmail] = useState(''),
     [password, setPass] = useState(''),
     [info, setInfo] = useState(''),
+    [verification, setVerification] = useState(null),
+    [remaining, setRemaining] = useState(0),
     job = useJob();
+  useEffect(() => {
+    if (!verification) return;
+    const tick = () => setRemaining(Math.max(0, Math.ceil((verification.retryAt - Date.now()) / 1000)));
+    tick();
+    if (verification.retryAt <= Date.now()) return;
+    const timer = setInterval(() => {
+      tick();
+      if (Date.now() >= verification.retryAt) clearInterval(timer);
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [verification]);
+  function resetFeedback() {
+    setInfo('');
+    job.setError('');
+    setVerification(null);
+  }
   return (
     <section className="dw-login">
       <div className="dw-logo"><img src="/dw.svg" alt="" width="40" height="40"/>DigitalWave</div>
@@ -99,30 +117,38 @@ function SignIn({ connect }) {
         className="form-body"
         onSubmit={(e) => {
           e.preventDefault();
+          const action = e.nativeEvent.submitter?.value === 'resend' ? 'resend' : mode;
+          setInfo('');
           job.run(async () => {
             const { authenticate } = await import('./cloud.mjs');
-            const result = await authenticate(mode, email, password, remember, name);
-            if (typeof result === 'string') {
+            const result = await authenticate(action, email, password, remember, name);
+            if (result.verificationPending) {
+              setVerification(result);
+              setInfo(result.message);
+              set('signIn');
+            } else if (typeof result === 'string') {
               setInfo(result);
               set('signIn');
             } else connect(result);
           });
         }}
       >
-        {mode==='register' && <Label name="Your name"><input required maxLength={64} autoComplete="name" value={name} onChange={e=>setName(e.target.value)}/></Label>}
+        {mode==='register' && <Label name="Your name"><input required disabled={job.busy} maxLength={64} autoComplete="name" value={name} onChange={e=>setName(e.target.value)}/></Label>}
         <Label name="Email">
           <input
             type="email"
             required
             autoComplete="username"
+            disabled={job.busy}
             value={email}
-            onChange={(e) => setEmail(e.target.value)}
+            onChange={(e) => { resetFeedback(); setEmail(e.target.value); }}
           />
         </Label>
         {mode !== 'reset' && (
           <Label name="Password">
             <input
               type="password"
+              disabled={job.busy}
               required
               minLength={6}
               autoComplete={
@@ -135,8 +161,8 @@ function SignIn({ connect }) {
         )}
         {mode==='signIn' && <label className="dw-remember"><input type="checkbox" checked={remember} onChange={e=>setRemember(e.target.checked)}/>Keep me signed in</label>}
         <ErrorText error={job.error} />
-        {info && <p role="status">{info}</p>}
-        <button className="btn primary" disabled={job.busy}>
+        {!job.error && info && <p role="status">{info}</p>}
+        <button type="submit" className="btn primary" disabled={job.busy}>
           {job.busy
             ? 'Connecting…'
             : mode === 'register'
@@ -145,18 +171,23 @@ function SignIn({ connect }) {
                 ? 'Send reset email'
                 : 'Sign in'}
         </button>
+        {mode === 'signIn' && verification && (
+          <button type="submit" className="text-btn" value="resend" disabled={job.busy || remaining > 0}>
+            Resend verification email{remaining > 0 ? ' (' + remaining + 's)' : ''}
+          </button>
+        )}
         <div className="row spread">
           <button
             type="button"
             className="text-btn"
-            disabled={job.busy} onClick={() => {setInfo(''); job.setError('');set(mode === 'register' ? 'signIn' : 'register')}}
+            disabled={job.busy} onClick={() => {resetFeedback(); set(mode === 'register' ? 'signIn' : 'register')}}
           >
             {mode === 'register' ? 'Sign in' : 'Create account'}
           </button>
           <button
             type="button"
             className="text-btn"
-            disabled={job.busy} onClick={() => {setInfo(''); job.setError('');set(mode === 'reset' ? 'signIn' : 'reset')}}
+            disabled={job.busy} onClick={() => {resetFeedback(); set(mode === 'reset' ? 'signIn' : 'reset')}}
           >
             {mode === 'reset' ? 'Back to sign in' : 'Forgot password?'}
           </button>

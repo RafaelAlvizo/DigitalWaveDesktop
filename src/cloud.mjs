@@ -1,4 +1,5 @@
 import { initializeApp } from 'firebase/app';
+import { pendingVerification } from './verification.mjs';
 import { subscribeWithFallback } from './realtime.mjs';
 import { aggregatePresence, inboxSection, defaultPrefs, onlineMode, presenceExpiresAt, withPause, compareTicketOrder } from '../functions/core/model.mjs';
 import {
@@ -31,7 +32,7 @@ if (local)
   connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true });
 export async function authenticate(mode, email, password, remember=true, name='') {
   email=email?.trim().toLowerCase();
-  if (mode==='signIn' || mode==='register') {
+  if (mode==='signIn' || mode==='register' || mode==='resend') {
     await setPersistence(auth, remember ? browserLocalPersistence : browserSessionPersistence);
   }
   if (mode === 'reset') {
@@ -46,20 +47,22 @@ export async function authenticate(mode, email, password, remember=true, name=''
     );
     try {
       if (name.trim()) await updateProfile(user,{displayName:name.trim()});
-      await sendEmailVerification(user);
+      return await pendingVerification(user, mode, sendEmailVerification);
     } finally { await signOut(auth); }
-    return 'Check your inbox and verify your email. Then sign in to open your teams.';
   }
-  if (mode === 'signIn')
+  if (mode === 'signIn' || mode === 'resend')
     await signInWithEmailAndPassword(auth, email, password);
   else await auth.authStateReady();
   const user = auth.currentUser;
   if (!user) throw Error('Sign in to continue.');
-  await user.reload();
+  if (mode === 'restore') await user.reload();
   if (!user.emailVerified) {
-    try { await sendEmailVerification(user); } finally { await signOut(auth); }
-    throw Error('Verify your email first. A verification link has been sent.');
+    try {
+      if (mode === 'restore') throw Error('Verify your email first, then sign in.');
+      return await pendingVerification(user, mode, sendEmailVerification);
+    } finally { await signOut(auth); }
   }
+  localStorage.removeItem('digitalwave.verifyAfter.' + user.uid);
   await user.getIdToken(true);
   return getWorkspace(user);
 }

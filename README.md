@@ -2,9 +2,15 @@
 
 DigitalWave (DW) is a Windows x64 client for project boards, chat, meetings, notes and files. It uses the same team accounts as the web client.
 
+## Get DigitalWave
+
+[Download the latest Windows installer](https://github.com/RafaelAlvizo/DigitalWaveDesktop/releases/latest/download/DigitalWave-Setup-x64.exe) · [Release notes](https://github.com/RafaelAlvizo/DigitalWaveDesktop/releases/latest)
+
+The main window checks for updates at startup, on focus and once a minute while open. Choose **Install update** to download the installer, verify it and restart DigitalWave. Choose **Later** to keep working. Find the installed version’s notes under **Inbox → Updates**.
+
 ## Start using DigitalWave
 
-1. Select **Create account**, use your email and follow the verification link. Sign in and keep **Keep me signed in** checked on a private device.
+1. Select **Create account**, use your email and follow the verification link. If it hasn’t arrived, check your spam folder or use **Resend verification email** on the sign-in screen. Select **Keep me signed in** on a private device.
 2. Use **Project boards → +** to create a board. The default ticket prefix is DW.
 3. Open **Administration → Members → Invite member**. The invitation grants access after the recipient signs in with that verified email. Share your app address separately. DigitalWave does not send an invitation email.
 4. Members see all current and future team boards as viewers. Private backlog and ideas are for administrators. Use **Board settings → Members** to assign editor or board administrator roles. Admin invitations grant workspace administration.

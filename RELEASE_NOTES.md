@@ -1,10 +1,6 @@
 # DigitalWave
 
-## Getting started
-- Create an account on the sign-in screen and verify your email to open your personal workspace.
-- Keep your session on this device or clear the checkbox on a shared computer.
-
-## Teams and boards
-- Use the plus beside Project boards to start a board.
-- Under Administration → Members, invite an email address or cancel a pending invitation.
-- Switch teams in the top bar. Open Board settings to give a viewer editing access.
+## Email verification
+- Open the link in your inbox, then sign in. Signing in while verification is pending keeps your original link and sends no extra emails.
+- On the sign-in screen, select Resend verification email if you need another link. A countdown shows when you can request one.
+- If email delivery is temporarily limited, the sign-in screen shows one message with the next steps.
