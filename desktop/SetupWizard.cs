@@ -1,0 +1,145 @@
+using System;
+using System.Diagnostics;
+using System.Drawing;
+using System.IO;
+using System.Threading;
+using System.Windows.Forms;
+using Microsoft.Win32;
+
+internal sealed class SetupOptions {
+    internal bool Desktop, UpdateDesktop;
+    internal readonly string Action;
+    internal SetupOptions(string[] args, bool quiet, string updateShortcut) {
+        using (var key = Registry.CurrentUser.OpenSubKey(InstallPaths.UninstallKey)) {
+            string installed = key == null ? null : key.GetValue("DisplayVersion") as string;
+            Action = installed == null ? "Install" : installed == BuildVersion.Value ? "Repair" : "Update";
+            Desktop = key == null || !Equals(key.GetValue("DesktopShortcut"), 0);
+            UpdateDesktop = key == null ? quiet : Equals(key.GetValue("UpdateShortcut", File.Exists(updateShortcut) ? 1 : 0), 1);
+        }
+        foreach (string arg in args) switch (arg.ToLowerInvariant()) {
+            case "/desktop": Desktop = true; break;
+            case "/nodesktop": Desktop = false; break;
+            case "/update-shortcut": UpdateDesktop = true; break;
+            case "/no-update-shortcut": UpdateDesktop = false; break;
+        }
+    }
+}
+
+internal sealed class SetupWizard : Form {
+    enum Page { Options, Working, Done, Failed }
+    readonly SetupOptions options;
+    readonly DesktopReport report;
+    DesktopReport displayedReport;
+    readonly string app;
+    readonly Label heading = new Label(), detail = new Label(), location = new Label();
+    readonly CheckBox desktop = new CheckBox(), updater = new CheckBox();
+    readonly ProgressBar progress = new ProgressBar();
+    readonly FlowLayoutPanel body = new FlowLayoutPanel();
+    readonly Button primary = new Button(), secondary = new Button();
+    readonly LinkLabel openReport = new LinkLabel();
+    string currentStep;
+    Page page;
+    internal int Result { get; private set; }
+    static readonly Color Green = Color.FromArgb(26, 75, 57);
+
+    internal SetupWizard(SetupOptions choices, DesktopReport log, string executable) {
+        options = choices; report = log; app = executable;
+        Text = "DigitalWave Setup";
+        Font = new Font("Segoe UI", 10F); AutoScaleMode = AutoScaleMode.Font;
+        ClientSize = new Size(580, 441); MinimumSize = Size;
+        StartPosition = FormStartPosition.CenterScreen; MaximizeBox = false; BackColor = Color.White;
+        Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+        var layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3, Margin = Padding.Empty };
+        layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 75)); layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 64)); Controls.Add(layout);
+        var header = new FlowLayoutPanel { Dock = DockStyle.Fill, BackColor = Green, Padding = new Padding(22,17,0,0), Margin = Padding.Empty, WrapContents = false };
+        header.Controls.Add(new PictureBox { Image = Icon.ToBitmap(), SizeMode = PictureBoxSizeMode.Zoom, Width = 38, Height = 38 });
+        header.Controls.Add(new Label { Text = "DigitalWave", AutoSize = true, ForeColor = Color.White,
+            Font = new Font(Font.FontFamily, 16, FontStyle.Bold), Margin = new Padding(10,4,0,0) });
+        layout.Controls.Add(header, 0, 0);
+        body.Dock = DockStyle.Fill; body.FlowDirection = FlowDirection.TopDown; body.WrapContents = false;
+        body.AutoScroll = true; body.Padding = new Padding(22,14,22,3); body.Margin = Padding.Empty;
+        heading.AutoSize = detail.AutoSize = location.AutoSize = true;
+        heading.Font = new Font(Font.FontFamily, 15, FontStyle.Bold);
+        detail.Margin = new Padding(3,5,3,10); location.ForeColor = Color.DimGray;
+        desktop.AutoSize = updater.AutoSize = true;
+        desktop.Text = "Create a desktop shortcut to DigitalWave";
+        updater.Text = "Add an update shortcut to the desktop";
+        desktop.Checked = options.Desktop; updater.Checked = options.UpdateDesktop;
+        progress.Height = 10; progress.Maximum = 4; progress.Margin = new Padding(3,7,3,10);
+        location.Margin = new Padding(3,12,3,0);
+        body.Controls.AddRange(new Control[] { heading, detail, progress, desktop, updater, location });
+        layout.Controls.Add(body,0,1);
+        body.SizeChanged += delegate {
+            int width = Math.Max(180, body.ClientSize.Width - body.Padding.Horizontal - 24);
+            detail.MaximumSize = heading.MaximumSize = location.MaximumSize = new Size(width,0); progress.Width = width;
+        };
+        var footer = new TableLayoutPanel { Dock = DockStyle.Fill, BackColor = Color.FromArgb(244,246,245),
+            ColumnCount = 3, RowCount = 1, Padding = new Padding(22,10,18,10), Margin = Padding.Empty };
+        footer.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
+        footer.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize)); footer.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        displayedReport = DesktopReport.LatestStartup();
+        openReport.Text = "Open previous startup report"; openReport.AutoSize = true; openReport.Anchor = AnchorStyles.Left;
+        openReport.LinkColor = Green; openReport.LinkClicked += delegate {
+            try { displayedReport.Open(); }
+            catch (Exception error) { MessageBox.Show(this, error.Message + "\n\n" + displayedReport.FileName, Text); }
+        };
+        foreach (var button in new[] { primary, secondary }) { button.AutoSize = true; button.MinimumSize = new Size(87,33); button.Anchor = AnchorStyles.Right; }
+        primary.FlatStyle = FlatStyle.Flat; primary.FlatAppearance.BorderSize = 0; primary.BackColor = Green; primary.ForeColor = Color.White;
+        primary.Click += delegate { if (page == Page.Done) OpenWorkspace(); else BeginInstall(); };
+        secondary.Click += delegate { Close(); };
+        footer.Controls.Add(openReport,0,0); footer.Controls.Add(secondary,1,0); footer.Controls.Add(primary,2,0);
+        layout.Controls.Add(footer,0,2); AcceptButton = primary; CancelButton = secondary;
+        FormClosing += (s,e) => { if (page == Page.Working) e.Cancel = true; };
+        heading.Text = options.Action + " DigitalWave";
+        detail.Text = "Setup will check Microsoft Edge WebView2 and verify the installed app files.";
+        location.Text = "Version " + BuildVersion.Value + "\n" + InstallPaths.Root;
+        primary.Text = options.Action; secondary.Text = "Cancel";
+        progress.Visible = false;
+        openReport.Visible = displayedReport != null;
+        if (displayedReport != null) report.Write("Previous startup report: " + displayedReport.FileName);
+    }
+
+    void BeginInstall() {
+        options.Desktop = desktop.Checked; options.UpdateDesktop = updater.Checked;
+        page = Page.Working; Result = 1;
+        currentStep = "Preparing setup.";
+        displayedReport = report;
+        openReport.Text = "Open setup report";
+        heading.Text = options.Action == "Repair" ? "Repairing DigitalWave" : options.Action == "Update" ? "Updating DigitalWave" : "Installing DigitalWave";
+        desktop.Visible = updater.Visible = openReport.Visible = location.Visible = false;
+        primary.Enabled = secondary.Enabled = false; progress.Value = 0; progress.Visible = true;
+        detail.Text = "Preparing setup…";
+        var worker = new Thread(() => {
+            try {
+                string note = Setup.Install(options, report, (step, text) => BeginInvoke(new Action(() => {
+                    progress.Value = step + 1; currentStep = detail.Text = text;
+                })));
+                report.Write("Installation verified. " + note);
+                BeginInvoke(new Action(() => Finish(note, null)));
+            } catch (Exception error) {
+                report.Failure(error); BeginInvoke(new Action(() => Finish("", error)));
+            }
+        });
+        worker.SetApartmentState(ApartmentState.STA); worker.Start();
+    }
+
+    void Finish(string note, Exception error) {
+        page = error == null ? Page.Done : Page.Failed; Result = error == null ? 0 : 1;
+        progress.Visible = false; primary.Enabled = secondary.Enabled = true;
+        openReport.Visible = report.FileName != null; secondary.Text = "Close";
+        if (error == null) {
+            heading.Text = "DigitalWave is ready";
+            detail.Text = "Setup is complete. Select Open DigitalWave to launch the workspace." + (note.Length > 0 ? "\n\n" + note : "");
+            primary.Text = "Open DigitalWave"; return;
+        }
+        heading.Text = "Setup needs attention"; primary.Text = "Retry";
+        detail.Text = currentStep + "\n\n" + error.Message + "\nWindows code: 0x" + error.GetBaseException().HResult.ToString("X8");
+    }
+
+    void OpenWorkspace() {
+        try { report.Write("Opening the installed workspace."); InstallPaths.StartInstalledExecutable(app,report.LaunchArgument); Close(); }
+        catch(Exception error) { report.Failure(error); detail.Text = "Windows could not launch DigitalWave. " + error.Message; }
+    }
+}
